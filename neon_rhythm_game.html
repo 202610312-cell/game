@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Rhythm</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&display=swap');
+        
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #050510;
+            color: white;
+            font-family: 'Orbitron', sans-serif;
+            touch-action: none; /* 모바일에서 스와이프 방지 */
+        }
+        
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .screen-overlay {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(8px);
+            z-index: 10;
+            transition: opacity 0.3s ease;
+        }
+
+        .hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .glass-panel {
+            background: rgba(20, 20, 40, 0.8);
+            border: 1px solid rgba(0, 255, 255, 0.3);
+            box-shadow: 0 0 30px rgba(0, 255, 255, 0.2);
+            border-radius: 1.5rem;
+            padding: 3rem;
+            text-align: center;
+            max-width: 90%;
+            width: 400px;
+        }
+
+        .key-btn {
+            display: inline-block;
+            width: 40px;
+            height: 40px;
+            line-height: 40px;
+            border: 2px solid white;
+            border-radius: 8px;
+            margin: 0 5px;
+            font-weight: bold;
+            font-size: 1.2rem;
+            background: rgba(255,255,255,0.1);
+        }
+
+        /* 점수 HUD */
+        #hud {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 1rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            pointer-events: none;
+            z-index: 5;
+            box-sizing: border-box;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Game Canvas -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- HUD -->
+    <div id="hud" class="hidden">
+        <div>
+            <div class="text-gray-400 text-sm tracking-widest">SCORE</div>
+            <div id="scoreDisplay" class="text-3xl font-bold text-cyan-400 drop-shadow-[0_0_10px_rgba(0,255,255,0.8)]">0</div>
+        </div>
+        <div class="text-right">
+            <div class="text-gray-400 text-sm tracking-widest">COMBO</div>
+            <div id="comboDisplay" class="text-3xl font-bold text-pink-500 drop-shadow-[0_0_10px_rgba(255,0,127,0.8)]">0</div>
+        </div>
+    </div>
+
+    <!-- Start Screen -->
+    <div id="startScreen" class="screen-overlay">
+        <div class="glass-panel">
+            <h1 class="text-5xl font-black mb-2 text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-pink-500 drop-shadow-lg">NEON<br>RHYTHM</h1>
+            <p class="text-gray-300 mb-8 mt-4 text-sm">타이밍에 맞춰 노트를 터치하세요!</p>
+            
+            <div class="mb-8">
+                <p class="text-xs text-gray-400 mb-2">PC 컨트롤</p>
+                <div>
+                    <span class="key-btn border-pink-500 text-pink-500">D</span>
+                    <span class="key-btn border-cyan-400 text-cyan-400">F</span>
+                    <span class="key-btn border-green-400 text-green-400">J</span>
+                    <span class="key-btn border-orange-400 text-orange-400">K</span>
+                </div>
+            </div>
+
+            <button onclick="startGame()" class="w-full py-4 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold rounded-xl transition-all transform hover:scale-105 active:scale-95 shadow-[0_0_20px_rgba(0,255,255,0.4)]">
+                GAME START
+            </button>
+        </div>
+    </div>
+
+    <!-- Result Screen -->
+    <div id="resultScreen" class="screen-overlay hidden">
+        <div class="glass-panel">
+            <h2 class="text-4xl font-black mb-6 text-white">STAGE CLEAR</h2>
+            
+            <div class="grid grid-cols-2 gap-4 mb-8 text-left bg-black/50 p-4 rounded-lg">
+                <div class="text-gray-400">Total Score</div>
+                <div id="finalScore" class="text-right font-bold text-cyan-400 text-xl">0</div>
+                
+                <div class="text-gray-400">Max Combo</div>
+                <div id="finalCombo" class="text-right font-bold text-pink-500 text-xl">0</div>
+                
+                <div class="text-gray-400">Accuracy</div>
+                <div id="finalAccuracy" class="text-right font-bold text-green-400 text-xl">0%</div>
+            </div>
+
+            <button onclick="resetToMenu()" class="w-full py-4 bg-white/10 border border-white/30 hover:bg-white/20 text-white font-bold rounded-xl transition-all transform hover:scale-105 active:scale-95">
+                BACK TO MENU
+            </button>
+        </div>
+    </div>
+
+<script>
+    // --- 설정 및 변수 ---
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // UI Elements
+    const startScreen = document.getElementById('startScreen');
+    const resultScreen = document.getElementById('resultScreen');
+    const hud = document.getElementById('hud');
+    const scoreDisplay = document.getElementById('scoreDisplay');
+    const comboDisplay = document.getElementById('comboDisplay');
+    
+    // 게임 상태
+    let gameState = 'menu'; // menu, playing, end
+    let startTime = 0;
+    let score = 0;
+    let combo = 0;
+    let maxCombo = 0;
+    let hitStats = { perfect: 0, great: 0, good: 0, miss: 0 };
+    
+    // 트랙 설정
+    const TRACK_COLORS = ['#ff007f', '#00ffff', '#00ff66', '#ffaa00'];
+    const KEYS = ['D', 'F', 'J', 'K'];
+    let laneWidth = 0;
+    let hitZoneY = 0;
+    let keysHeld = [false, false, false, false];
+    
+    // 판정 기준 (ms)
+    const HIT_WINDOW = { PERFECT: 60, GREAT: 120, GOOD: 180, MISS: 250 };
+    
+    // 데이터 보관함
+    let beatmap = [];
+    let feedbacks = [];
+    let particles = [];
+    let animationId;
+    
+    // 오디오 컨텍스트 (웹 오디오 API)
+    let audioCtx;
+    const FREQS = [261.63, 293.66, 329.63, 392.00]; // C4, D4, E4, G4
+
+    // --- 리사이즈 핸들링 ---
+    function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        
+        // 화면 중앙에 트랙 배치 (최대 너비 500px)
+        let trackTotalWidth = Math.min(canvas.width * 0.9, 500);
+        laneWidth = trackTotalWidth / 4;
+        hitZoneY = canvas.height - 150; // 하단에서 150px 위
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // --- 오디오 초기화 및 재생 ---
+    function initAudio() {
+        if (!audioCtx) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+        }
+    }
+
+    function playHitSound(lane) {
+        if (!audioCtx) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(FREQS[lane], audioCtx.currentTime);
+        
+        gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.15);
+        
+        osc.start(audioCtx.currentTime);
+        osc.stop(audioCtx.currentTime + 0.15);
+    }
+
+    function playMissSound() {
+        if (!audioCtx) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(100, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(40, audioCtx.currentTime + 0.2);
+        
+        gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+        gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+        
+        osc.start(audioCtx.currentTime);
+        osc.stop(audioCtx.currentTime + 0.2);
+    }
+
+    // --- 비트맵 생성 (약 30초 분량) ---
+    function generateBeatmap() {
+        beatmap = [];
+        let bpm = 130;
+        let beatMs = 60000 / bpm;
+        let totalBeats = 60; 
+        
+        for (let i = 4; i < totalBeats; i++) {
+            let time = i * beatMs;
+            
+            // 정박자 노트
+            beatmap.push({ time: time, lane: Math.floor(Math.random() * 4), hit: false, missed: false });
+            
+            // 동시 치기 확률 30%
+            if (Math.random() < 0.3) {
+                let extraLane = Math.floor(Math.random() * 4);
+                // 겹치지 않게
+                if (!beatmap.some(n => n.time === time && n.lane === extraLane)) {
+                    beatmap.push({ time: time, lane: extraLane, hit: false, missed: false });
+                }
+            }
+            
+            // 엇박자 확률 40%
+            if (Math.random() < 0.4) {
+                beatmap.push({ time: time + beatMs / 2, lane: Math.floor(Math.random() * 4), hit: false, missed: false });
+            }
+        }
+        beatmap.sort((a, b) => a.time - b.time);
+    }
+
+    // --- 시각 효과 (파티클 & 피드백 텍스트) ---
+    function createParticles(x, y, color) {
+        for (let i = 0; i < 15; i++) {
+            particles.push({
+                x: x, y: y,
+                vx: (Math.random() - 0.5) * 12,
+                vy: (Math.random() - 0.5) * 12,
+                life: 1.0,
+                color: color
+            });
+        }
+    }
+
+    function addFeedback(lane, text, color) {
+        let trackStartX = (canvas.width / 2) - (laneWidth * 2);
+        let x = trackStartX + (lane * laneWidth) + (laneWidth / 2);
+        feedbacks.push({ text: text, color: color, x: x, y: hitZoneY - 60, life: 1.0 });
+    }
+
+    function updateStatsUI() {
+        scoreDisplay.innerText = score;
+        comboDisplay.innerText = combo;
+        // 스케일 애니메이션 트리거
+        comboDisplay.style.transform = 'scale(1.3)';
+        setTimeout(() => comboDisplay.style.transform = 'scale(1)', 100);
+    }
+
+    // --- 입력 처리 로직 ---
+    function handleKeyPress(lane) {
+        if (gameState !== 'playing') return;
+        
+        keysHeld[lane] = true;
+        let now = performance.now() - startTime;
+        
+        let targetNote = null;
+        let minDiff = HIT_WINDOW.MISS;
+
+        // 현재 판정선 근처에 있는 이 레인의 노트 탐색
+        for (let i = 0; i < beatmap.length; i++) {
+            let note = beatmap[i];
+            if (!note.hit && !note.missed && note.lane === lane) {
+                let diff = Math.abs(note.time - now);
+                if (diff < minDiff) {
+                    targetNote = note;
+                    minDiff = diff;
+                }
+            }
+        }
+
+        let trackStartX = (canvas.width / 2) - (laneWidth * 2);
+        let hitX = trackStartX + (lane * laneWidth) + (laneWidth / 2);
+
+        if (targetNote) {
+            targetNote.hit = true;
+            let judgment = '';
+            let color = '';
+            let points = 0;
+
+            if (minDiff <= HIT_WINDOW.PERFECT) {
+                judgment = 'PERFECT'; color = '#ff00ff'; points = 100; hitStats.perfect++;
+            } else if (minDiff <= HIT_WINDOW.GREAT) {
+                judgment = 'GREAT'; color = '#00ffff'; points = 80; hitStats.great++;
+            } else if (minDiff <= HIT_WINDOW.GOOD) {
+                judgment = 'GOOD'; color = '#00ff00'; points = 50; hitStats.good++;
+            }
+
+            if (points > 0) {
+                combo++;
+                if (combo > maxCombo) maxCombo = combo;
+                score += points + (combo * 2);
+                playHitSound(lane);
+                createParticles(hitX, hitZoneY, color);
+            } else {
+                // MISS 판정 창 내부지만 너무 일찍/늦게 친 경우 (사실 위 조건에서 커버됨)
+                judgment = 'MISS'; color = '#ff4444'; combo = 0; hitStats.miss++;
+                playMissSound();
+            }
+
+            addFeedback(lane, judgment, color);
+            updateStatsUI();
+        } else {
+            // 허공에 친 경우 (페널티)
+            combo = 0;
+            addFeedback(lane, 'MISS', '#ff4444');
+            playMissSound();
+            updateStatsUI();
+        }
+    }
+
+    function handleKeyRelease(lane) {
+        keysHeld[lane] = false;
+    }
+
+    // --- 키보드 이벤트 ---
+    window.addEventListener('keydown', e => {
+        if (e.repeat) return; // 꾹 누르고 있을 때 연속 입력 방지
+        let key = e.key.toLowerCase();
+        let lane = -1;
+        if (key === 'd') lane = 0;
+        if (key === 'f') lane = 1;
+        if (key === 'j') lane = 2;
+        if (key === 'k') lane = 3;
+        if (lane !== -1) handleKeyPress(lane);
+    });
+
+    window.addEventListener('keyup', e => {
+        let key = e.key.toLowerCase();
+        let lane = -1;
+        if (key === 'd') lane = 0;
+        if (key === 'f') lane = 1;
+        if (key === 'j') lane = 2;
+        if (key === 'k') lane = 3;
+        if (lane !== -1) handleKeyRelease(lane);
+    });
+
+    // --- 터치 이벤트 ---
+    canvas.addEventListener('touchstart', e => {
+        e.preventDefault();
+        let rect = canvas.getBoundingClientRect();
+        let trackStartX = (canvas.width / 2) - (laneWidth * 2);
+        
+        for (let i = 0; i < e.changedTouches.length; i++) {
+            let touch = e.changedTouches[i];
+            let x = touch.clientX - rect.left;
+            // 터치한 X좌표가 트랙 영역 안인지 확인
+            if (x >= trackStartX && x <= trackStartX + (laneWidth * 4)) {
+                let lane = Math.floor((x - trackStartX) / laneWidth);
+                handleKeyPress(lane);
+            }
+        }
+    }, {passive: false});
+
+    canvas.addEventListener('touchend', e => {
+        e.preventDefault();
+        let rect = canvas.getBoundingClientRect();
+        let trackStartX = (canvas.width / 2) - (laneWidth * 2);
+        
+        for (let i = 0; i < e.changedTouches.length; i++) {
+            let touch = e.changedTouches[i];
+            let x = touch.clientX - rect.left;
+            if (x >= trackStartX && x <= trackStartX + (laneWidth * 4)) {
+                let lane = Math.floor((x - trackStartX) / laneWidth);
+                handleKeyRelease(lane);
+            }
+        }
+    }, {passive: false});
+
+    // --- 게임 루프 & 렌더링 ---
+    function drawNote(lane, y, colorStr) {
+        let trackStartX = (canvas.width / 2) - (laneWidth * 2);
+        let x = trackStartX + (lane * laneWidth) + 10;
+        let w = laneWidth - 20;
+        let h = 25;
+        let radius = 6;
+
+        ctx.fillStyle = colorStr;
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = colorStr;
+        
+        ctx.beginPath();
+        ctx.moveTo(x + radius, y);
+        ctx.lineTo(x + w - radius, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+        ctx.lineTo(x + w, y + h - radius);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+        ctx.lineTo(x + radius, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+        ctx.lineTo(x, y + radius);
+        ctx.quadraticCurveTo(x, y, x + radius, y);
+        ctx.closePath();
+        ctx.fill();
+        
+        ctx.shadowBlur = 0; // 리셋
+        
+        // 내부 하이라이트
+        ctx.fillStyle = 'rgba(255,255,255,0.5)';
+        ctx.fillRect(x + 5, y + 3, w - 10, 4);
+    }
+
+    function gameLoop(timestamp) {
+        if (gameState !== 'playing') return;
+        if (!startTime) startTime = timestamp;
+        
+        let elapsed = timestamp - startTime;
+        let trackStartX = (canvas.width / 2) - (laneWidth * 2);
+        let speed = canvas.height / 1200; // 1.2초 동안 화면에 보임
+        
+        // 배경 지우기
+        ctx.fillStyle = '#050510';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // 그리드/배경 이펙트
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+        ctx.lineWidth = 1;
+        let bgOffset = (elapsed * 0.1) % 50;
+        for(let i = -50; i < canvas.height; i += 50) {
+            ctx.beginPath();
+            ctx.moveTo(0, i + bgOffset);
+            ctx.lineTo(canvas.width, i + bgOffset);
+            ctx.stroke();
+        }
+
+        // 트랙 그리기
+        for (let i = 0; i < 4; i++) {
+            let x = trackStartX + (i * laneWidth);
+            
+            // 라인 구분선
+            ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, canvas.height);
+            ctx.stroke();
+
+            // 키 눌림 효과
+            if (keysHeld[i]) {
+                let grad = ctx.createLinearGradient(0, hitZoneY, 0, hitZoneY - 300);
+                grad.addColorStop(0, TRACK_COLORS[i] + '88'); // 50% opacity
+                grad.addColorStop(1, 'transparent');
+                ctx.fillStyle = grad;
+                ctx.fillRect(x, 0, laneWidth, hitZoneY + 50);
+            }
+
+            // 판정선 박스
+            ctx.strokeStyle = keysHeld[i] ? TRACK_COLORS[i] : 'rgba(255,255,255,0.4)';
+            ctx.lineWidth = keysHeld[i] ? 4 : 2;
+            ctx.strokeRect(x + 5, hitZoneY - 12, laneWidth - 10, 24);
+
+            // 키 텍스트
+            ctx.fillStyle = keysHeld[i] ? TRACK_COLORS[i] : 'rgba(255,255,255,0.5)';
+            ctx.font = 'bold 20px Orbitron';
+            ctx.textAlign = 'center';
+            ctx.fillText(KEYS[i], x + laneWidth / 2, hitZoneY + 45);
+        }
+        
+        // 우측 끝 라인 닫기
+        ctx.beginPath();
+        ctx.moveTo(trackStartX + (4 * laneWidth), 0);
+        ctx.lineTo(trackStartX + (4 * laneWidth), canvas.height);
+        ctx.stroke();
+
+        // 노트 렌더링 & 판정 누락 확인
+        let allFinished = true;
+        beatmap.forEach(note => {
+            if (note.hit || note.missed) return;
+            allFinished = false;
+
+            let noteY = hitZoneY - (note.time - elapsed) * speed;
+            
+            // 노트가 판정선을 완전히 지나쳤을 때 (Miss)
+            if (noteY > hitZoneY + HIT_WINDOW.MISS * speed) {
+                note.missed = true;
+                combo = 0;
+                hitStats.miss++;
+                addFeedback(note.lane, 'MISS', '#ff4444');
+                updateStatsUI();
+            } else if (noteY > -50) {
+                // 화면 안에 있을 때 그리기
+                drawNote(note.lane, noteY, TRACK_COLORS[note.lane]);
+            }
+        });
+
+        // 파티클 렌더링
+        particles.forEach((p, index) => {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.life -= 0.03;
+            if (p.life <= 0) {
+                particles.splice(index, 1);
+            } else {
+                ctx.globalAlpha = p.life;
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        });
+        ctx.globalAlpha = 1.0;
+
+        // 피드백 텍스트 렌더링
+        feedbacks.forEach((f, index) => {
+            f.y -= 1; // 위로 떠오름
+            f.life -= 0.02;
+            if (f.life <= 0) {
+                feedbacks.splice(index, 1);
+            } else {
+                ctx.globalAlpha = f.life;
+                ctx.fillStyle = f.color;
+                ctx.font = 'bold 24px Orbitron';
+                ctx.textAlign = 'center';
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = f.color;
+                ctx.fillText(f.text, f.x, f.y);
+                ctx.shadowBlur = 0;
+            }
+        });
+        ctx.globalAlpha = 1.0;
+
+        // 게임 종료 체크 (모든 노트가 처리되었고, 마지막 노트 후 2초 경과 시)
+        if (beatmap.length > 0 && elapsed > beatmap[beatmap.length - 1].time + 2000) {
+            endGame();
+        } else {
+            animationId = requestAnimationFrame(gameLoop);
+        }
+    }
+
+    // --- 흐름 제어 ---
+    function startGame() {
+        initAudio();
+        gameState = 'playing';
+        startScreen.classList.add('hidden');
+        hud.classList.remove('hidden');
+        
+        // 변수 초기화
+        score = 0;
+        combo = 0;
+        maxCombo = 0;
+        hitStats = { perfect: 0, great: 0, good: 0, miss: 0 };
+        feedbacks = [];
+        particles = [];
+        startTime = 0; // 루프에서 설정됨
+        
+        updateStatsUI();
+        generateBeatmap();
+        
+        animationId = requestAnimationFrame(gameLoop);
+    }
+
+    function endGame() {
+        gameState = 'end';
+        cancelAnimationFrame(animationId);
+        
+        hud.classList.add('hidden');
+        resultScreen.classList.remove('hidden');
+        
+        document.getElementById('finalScore').innerText = score;
+        document.getElementById('finalCombo').innerText = maxCombo;
+        
+        let totalHits = hitStats.perfect + hitStats.great + hitStats.good + hitStats.miss;
+        let accuracy = totalHits === 0 ? 0 : ((hitStats.perfect + hitStats.great * 0.8 + hitStats.good * 0.5) / totalHits * 100).toFixed(1);
+        document.getElementById('finalAccuracy').innerText = accuracy + '%';
+    }
+
+    function resetToMenu() {
+        resultScreen.classList.add('hidden');
+        startScreen.classList.remove('hidden');
+        ctx.clearRect(0, 0, canvas.width, canvas.height); // 화면 지우기
+    }
+</script>
+</body>
+</html>
